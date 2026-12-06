@@ -1,0 +1,26 @@
+KW_INT       int
+KW_IF        if
+KW_ELSE      else
+KW_WHILE     while
+KW_READ      read
+KW_WRITE     write
+IDENT        [a-zA-Z_][a-zA-Z0-9_]*
+NUMBER       [0-9]+
+PLUS         \+
+MINUS        -
+STAR         \*
+SLASH        /
+EQ           ==
+NE           !=
+LE           <=
+GE           >=
+LT           <
+GT           >
+ASSIGN       =
+SEMICOLON    ;
+COMMA        ,
+LPAREN       \(
+RPAREN       \)
+LBRACE       \{
+RBRACE       \}
+%skip        [ \t\r\n]+

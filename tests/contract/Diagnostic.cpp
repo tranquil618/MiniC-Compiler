@@ -1,0 +1,1 @@
+#include <minic/Diagnostic.h>

@@ -1,0 +1,37 @@
+%start Program
+Program -> StatementList
+StatementList -> Statement StatementList
+StatementList -> EPSILON
+Statement -> VarDecl
+Statement -> AssignStmt
+Statement -> IfStmt
+Statement -> WhileStmt
+Statement -> ReadStmt
+Statement -> WriteStmt
+Statement -> CompoundStmt
+VarDecl -> KW_INT IDENT SEMICOLON
+VarDecl -> KW_INT IDENT ASSIGN Expr SEMICOLON
+AssignStmt -> IDENT ASSIGN Expr SEMICOLON
+CompoundStmt -> LBRACE StatementList RBRACE
+IfStmt -> KW_IF LPAREN Expr RPAREN Statement
+IfStmt -> KW_IF LPAREN Expr RPAREN Statement KW_ELSE Statement
+WhileStmt -> KW_WHILE LPAREN Expr RPAREN Statement
+ReadStmt -> KW_READ LPAREN IDENT RPAREN SEMICOLON
+WriteStmt -> KW_WRITE LPAREN Expr RPAREN SEMICOLON
+Expr -> RelExpr
+RelExpr -> AddExpr LT AddExpr
+RelExpr -> AddExpr GT AddExpr
+RelExpr -> AddExpr EQ AddExpr
+RelExpr -> AddExpr NE AddExpr
+RelExpr -> AddExpr LE AddExpr
+RelExpr -> AddExpr GE AddExpr
+RelExpr -> AddExpr
+AddExpr -> AddExpr PLUS Term
+AddExpr -> AddExpr MINUS Term
+AddExpr -> Term
+Term -> Term STAR Factor
+Term -> Term SLASH Factor
+Term -> Factor
+Factor -> IDENT
+Factor -> NUMBER
+Factor -> LPAREN Expr RPAREN

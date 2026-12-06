@@ -1,0 +1,1 @@
+#include <minic/LexerGenerator.h>
