@@ -1,14 +1,15 @@
 cmake_minimum_required(VERSION 3.16)
-project(MiniCCompiler LANGUAGES CXX)
+project(MiniCCompiler LANGUAGES C CXX)
 
 add_library(minic_common INTERFACE)
 target_include_directories(minic_common INTERFACE "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_compile_features(minic_common INTERFACE cxx_std_17)
 
-foreach(module IN ITEMS lexer parser semantic irgen backend)
-    add_library(minic_${module} INTERFACE)
-    target_link_libraries(minic_${module} INTERFACE minic_common)
-endforeach()
+add_subdirectory(src/lexer)
+add_subdirectory(src/parser)
+add_subdirectory(src/semantic)
+add_subdirectory(src/irgen)
+add_subdirectory(src/backend)
 
 add_executable(minic src/main.cpp)
 target_link_libraries(minic PRIVATE
@@ -31,4 +32,10 @@ if(BUILD_TESTING)
         tests/contract/Token.cpp)
     target_link_libraries(minic_header_contract PRIVATE minic_common)
     add_test(NAME minic_header_contract COMMAND minic_header_contract)
+
+    add_subdirectory(tests/lexer)
+    add_subdirectory(tests/parser)
+    add_subdirectory(tests/semantic)
+    add_subdirectory(tests/irgen)
+    add_subdirectory(tests/backend)
 endif()

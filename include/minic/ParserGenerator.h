@@ -7,9 +7,16 @@
 
 namespace minic {
 
+struct ParserGeneratorOptions {
+    std::filesystem::path dumpDir;
+};
+
 class ParserGenerator {
 public:
     std::unique_ptr<Parser> generate(const std::filesystem::path& rulesFile,
+                                     Diagnostics& diagnostics);
+    std::unique_ptr<Parser> generate(const std::filesystem::path& rulesFile,
+                                     const ParserGeneratorOptions& options,
                                      Diagnostics& diagnostics);
 };
 

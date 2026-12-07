@@ -1,26 +1,24 @@
-# MiniC-Compiler 项目初始化与公共接口规范 V1.0
+# MiniC 编译器架构与公共接口规范 V1.1
 
-> 使用方式：将本文交给 Codex，在已经克隆的 MiniC-Compiler 仓库根目录执行。本文是工程骨架与接口设计任务，不是核心算法实现任务。
+## 1. 概述与设计目标
 
-## 1. 本次任务范围
+本文档定义 MiniC 编译器项目的整体架构、公共头文件契约、词法/语法规则格式、语义与运行时 ABI 以及团队并行开发约定，供 4 位成员在并行开发阶段共同遵循。
 
-目标：建立四人可并行开发的 C++ 工程，冻结公共头文件、模块入口、规则文件、运行时 ABI 和测试契约。先检查现有仓库、分支、未提交改动和工具链；保留已有 README、.gitignore 和用户改动，不覆盖无关文件，不自动提交、推送、创建远程分支或安装依赖。完成后给出变更清单、构建验证结果及待确认事项。
-
-课程依据：《编译原理-期末项目(2026)》第 1 页及附录第 4–6 页。必须自主实现词法/语法分析器生成器，而不是仅实现写死的 mini-C 分析器；本次只定义接口、规则及工程结构。老师禁止直接复制粘贴大模型生成的代码，团队应自行审阅、理解并编写正式代码；Codex 不得生成核心算法，不得伪造测试通过或团队贡献。
+课程依据：《编译原理-期末项目(2026)》第 1 页及附录第 4–6 页。项目要求自主实现词法分析器生成器与语法分析器生成器（输入外部规则文件，生成对应分析器），并完成 AST 可视化、语义分析、LLVM IR 中间代码生成以及选做的优化与机器码生成。所有核心编译算法必须由团队成员理解并自主实现。
 
 ## 2. 统一技术方案
 
-- C++17、STL、CMake（建议最低 3.16），本地 CLI，无 Web 服务、数据库和 GUI 依赖。
-- 词法：Thompson、子集构造、DFA 最小化；语法：LR(1)，核心算法由负责人实现。
-- IR 边界为标准 LLVM IR 文本 `.ll`，C 可使用 LLVM C++ API 或文本生成；D 使用 opt、llc、clang。具体 LLVM 版本、目标平台及安装方式待团队验证后锁定，不擅自安装或硬编码本机路径。
-- AST 可视化采用 DOT + Graphviz，Graphviz 暂不作为基础构建的硬依赖。
-- 命名空间 `minic`；公共头文件 `#include <minic/Token.h>` 风格；使用 `std::unique_ptr` 管理树及分析器对象。
-- 各模块独立 CMake target，禁止直接 include 其他模块的 .cpp；编译产物进入 build/、output/，不提交本地生成文件。
+- 语言与构建：C++17、STL、CMake（最低 3.16，启用 C 与 CXX 以支持 C 运行时），本地 CLI，无 Web 服务、数据库和 GUI 依赖。
+- 核心算法：词法采用 Thompson 构造、子集构造法与等价状态法（DFA 最小化）；语法采用 LR(1) 分析法。
+- 中间代码与后端边界：标准 LLVM IR 文本 `.ll`，版本统一锁定 **LLVM 17+**，指针语法统一锁定 **Opaque Pointer（`ptr`）**（不使用已废弃的 `i32*`），且 `.ll` 中不硬编码 `target triple` 与 `target datalayout` 以保证跨平台通用。IR 生成模块推荐直接生成标准 LLVM IR 文本（避免全组配置 LLVM C++ 开发库），后端优先调用 `opt`、`llc`、`clang`（在仅安装 `clang` 的环境亦可采用 `clang -x ir` 流程）。
+- AST 可视化：导出 DOT 文件，由 Graphviz 渲染为 SVG；Graphviz 不作为基础构建的硬依赖。
+- 代码约定：命名空间统一为 `minic`；公共头文件使用 `#include <minic/Token.h>` 风格；树节点与分析器对象采用 `std::unique_ptr` 管理所有权。
+- 模块隔离：各模块拥有独立的子目录 `CMakeLists.txt` 与独立 CMake target，禁止直接 include 其他模块的 `.cpp`；编译产物统一进入 `build/`、`output/`，不提交本地生成文件。
 
 ## 3. 目录结构
 
 ```text
-MiniC-Compiler/
+MiniC/
 ├── CMakeLists.txt
 ├── README.md
 ├── .gitignore
@@ -37,11 +35,11 @@ MiniC-Compiler/
 │   ├── IRGenerator.h
 │   └── Backend.h
 ├── src/
-│   ├── lexer/                 # A
-│   ├── parser/                # B
-│   ├── semantic/              # C
-│   ├── irgen/                 # C
-│   ├── backend/               # D
+│   ├── lexer/                 # A（含独立 CMakeLists.txt）
+│   ├── parser/                # B（含独立 CMakeLists.txt）
+│   ├── semantic/              # C（含独立 CMakeLists.txt）
+│   ├── irgen/                 # C（含独立 CMakeLists.txt）
+│   ├── backend/               # D（含独立 CMakeLists.txt）
 │   └── main.cpp               # D
 ├── grammar/
 │   ├── lexer.rules
@@ -52,22 +50,20 @@ MiniC-Compiler/
 ├── examples/
 │   └── sum_even.mc
 ├── tests/
-│   ├── contract/              # 公共头文件编译检查
+│   ├── contract/              # 公共头文件编译与契约检查
 │   ├── fixtures/              # mock Token、AST、IR 的说明与样例
-│   ├── lexer/
-│   ├── parser/
-│   ├── semantic/
-│   ├── irgen/
-│   └── backend/
+│   ├── lexer/                 # A（含独立 CMakeLists.txt）
+│   ├── parser/                # B（含独立 CMakeLists.txt）
+│   ├── semantic/              # C（含独立 CMakeLists.txt）
+│   ├── irgen/                 # C（含独立 CMakeLists.txt）
+│   └── backend/               # D（含独立 CMakeLists.txt）
 └── docs/
     └── interface-spec.md
 ```
 
-空目录可使用 README.md 或 .gitkeep 保留。不要为每种内部数据结构预先建立文件。公共规范可将本文复制到 docs/interface-spec.md，后续由团队共同维护。
-
 ## 4. 公共数据契约
 
-下列代码块仅为接口声明设计，不含核心算法。各头文件应有 include guard 或 `#pragma once`，自行包含使用的标准库头文件，并将 C++ 声明置于 `namespace minic` 内。不得依赖偶然的传递 include。
+各公共头文件均使用 `#pragma once`，自行包含所需的标准库头文件，并将声明置于 `namespace minic` 内，不依赖偶然的传递 include。
 
 ### 4.1 SourceLocation.h
 
@@ -79,7 +75,7 @@ struct SourceLocation {
 };
 ```
 
-行列从 1 开始，offset 从 0 开始，按源文本字节计数；LF 换行，CRLF 视为一次换行，制表符占一个列位置。V1.0 词法仅支持附录 ASCII 字符范围。诊断可复用此结构。
+行列从 1 开始，offset 从 0 开始，按源文本字节计数；LF 换行，CRLF 视为一次换行（offset 前进 2 字节，line 加 1，column 重置为 1），制表符占一个列位置。V1.0 词法仅支持附录 ASCII 字符范围。诊断可复用此结构。
 
 ### 4.2 Token.h
 
@@ -91,7 +87,7 @@ struct Token {
 };
 ```
 
-类型使用字符串，以支持外部规则扩展，而不是固定枚举。类型名必须与语法规则的终结符一致；EOF 为保留名称。
+类型使用字符串以支持外部规则扩展，类型名必须与语法规则的终结符一致；`EOF` 为保留名称。
 
 | 类型 | 源码词素 |
 |---|---|
@@ -104,7 +100,7 @@ struct Token {
 | LPAREN, RPAREN, LBRACE, RBRACE | (, ), {, } |
 | EOF | 空字符串 |
 
-共 25 类实际词法符号，另加 EOF。最长匹配；等长按规则文件先后顺序；跳过空白；成功序列末尾恰好一个 EOF；空源文件也返回 EOF。NUMBER 保留原文，C 负责数值范围检查。COMMA 可识别但当前语法不接受。词法失败返回空序列及 Error。
+共 25 类实际词法符号，另加 `EOF`。匹配规则：最长匹配；等长按规则文件先后顺序；跳过空白；成功序列末尾恰好一个 `EOF`；空源文件也返回仅含 `EOF` 的序列。`NUMBER` 保留原文，由语义分析检查数值范围。`COMMA` 可识别但当前语法不接受。词法失败返回空序列并追加 Error。
 
 ### 4.3 AST.h
 
@@ -113,12 +109,14 @@ enum class ASTNodeType {
     Program, Block, VarDecl, Assign, If, While,
     Read, Write, BinaryExpr, Identifier, Number
 };
+
 struct ASTNode {
-    ASTNodeType type;
+    ASTNodeType type = ASTNodeType::Program;
     std::string value;
     SourceLocation location;
     std::vector<std::unique_ptr<ASTNode>> children;
 };
+
 using ASTPtr = std::unique_ptr<ASTNode>;
 ```
 
@@ -136,7 +134,7 @@ using ASTPtr = std::unique_ptr<ASTNode>;
 | Identifier | 变量名 | 无 |
 | Number | 数字原文 | 无 |
 
-可选子节点缺失直接省略，不填 nullptr；其他子节点也不得为空。Program/Block 可为空。表达式只能为 BinaryExpr、Identifier、Number；括号、StatementList、Factor 等不单独成为 AST 节点。Program 位置取首个 token（空程序取 EOF），Block/语句取起始 token，BinaryExpr 取运算符位置，叶节点取对应 token。AST 由 B 构建并转移所有权，C 以 const 引用读取，不修改树。
+可选子节点缺失直接省略，不填 `nullptr`；其他子节点也不得为空。`Program`/`Block` 可为空。表达式节点只能为 `BinaryExpr`、`Identifier`、`Number`；括号、`StatementList`、`Factor` 等不单独成为 AST 节点。`Program` 位置取首个 token（空程序取 `EOF`），`Block`/语句取起始 token，`BinaryExpr` 取运算符位置，叶节点取对应 token。AST 由 B 构建并转移所有权，C 以 `const ASTNode&` 只读访问，不修改树。
 
 ### 4.4 Diagnostic.h
 
@@ -145,21 +143,25 @@ enum class CompileStage {
     LexerGenerator, Lexer, ParserGenerator, Parser,
     Semantic, IRGeneration, Backend
 };
+
 enum class Severity { Warning, Error };
+
 struct Diagnostic {
     CompileStage stage;
     Severity severity;
     std::string message;
     std::optional<SourceLocation> location;
 };
+
 using Diagnostics = std::vector<Diagnostic>;
 ```
 
-模块向 Diagnostics 追加信息，不清空调用者已有内容；不直接 cout，不以异常作为正常编译失败的控制流。失败须产生 Error；主程序负责格式化输出并停止后续阶段。没有源码位置时使用 nullopt。文件/规则错误的 message 应包含对应路径和行号（如已知）。
+模块向 `Diagnostics` 追加信息，不清空调用者已有内容；不直接向 `std::cout` 输出，不以异常作为正常编译失败的控制流。失败须产生 Error；主程序负责格式化输出并停止后续阶段。无源码位置时使用 `std::nullopt`。文件/规则错误的 `message` 应包含对应路径和行号（如已知）。
 
-## 5. 对外函数签名
+## 5. 对外接口签名与封装约定
 
-每个类放入对应同名头文件。下面是对外契约，内部数据成员由对应负责人决定。生成器头文件可直接包含对应分析器头文件以保证 unique_ptr 类型完整。骨架阶段不要生成伪造成功结果的实现，不要让未实现的 CLI 假装可编译源程序。
+- `Lexer` 与 `Parser` 为抽象接口类（含虚析构函数与纯虚方法），具体实现类（如 `DfaLexer`、`LR1Parser`）放在对应 `src/` 目录内部，无需改动公共头文件。
+- `LexerGenerator`、`ParserGenerator`、`SemanticAnalyzer`、`IRGenerator`、`Backend` 的 `public:` 签名冻结；负责人如需内部状态，可仅在其对应头文件的 `private:` 区域增加私有成员或使用 PIMPL，不得修改已有 `public:` 签名。
 
 ### A：词法分析
 
@@ -167,16 +169,34 @@ using Diagnostics = std::vector<Diagnostic>;
 // Lexer.h
 class Lexer {
 public:
-    std::vector<Token> tokenize(const std::string& source,
-                                Diagnostics& diagnostics) const;
+    virtual ~Lexer() = default;
+
+    virtual std::vector<Token> tokenize(const std::string& source,
+                                        Diagnostics& diagnostics) const = 0;
+
+    virtual std::vector<std::string> tokenTypes() const = 0;
 };
+
+bool exportTokens(const std::vector<Token>& tokens,
+                  const std::filesystem::path& outputFile,
+                  Diagnostics& diagnostics);
+
 // LexerGenerator.h
+struct LexerGeneratorOptions {
+    std::filesystem::path dumpDir;
+};
+
 class LexerGenerator {
 public:
     std::unique_ptr<Lexer> generate(const std::filesystem::path& rulesFile,
                                     Diagnostics& diagnostics);
+    std::unique_ptr<Lexer> generate(const std::filesystem::path& rulesFile,
+                                    const LexerGeneratorOptions& options,
+                                    Diagnostics& diagnostics);
 };
 ```
+
+`tokenTypes()` 返回规则中定义的全部非 `%skip` 词法类型名（不含 `EOF`），供集成阶段核对文法终结符。`options.dumpDir` 非空时，可顺带导出 `nfa.dot`、`dfa.dot`、`min_dfa.dot` 等展示产物。`exportTokens()` 由 A 实现，将 Token 序列按统一格式写入 `tokens.txt`。
 
 ### B：语法分析
 
@@ -184,21 +204,36 @@ public:
 // Parser.h
 class Parser {
 public:
-    ASTPtr parse(const std::vector<Token>& tokens,
-                 Diagnostics& diagnostics) const;
-    bool exportAST(const ASTNode& root,
-                   const std::filesystem::path& outputFile,
-                   Diagnostics& diagnostics) const;
+    virtual ~Parser() = default;
+
+    virtual ASTPtr parse(const std::vector<Token>& tokens,
+                         Diagnostics& diagnostics) const = 0;
+
+    virtual std::vector<std::string> terminals() const = 0;
 };
+
+bool exportAST(const ASTNode& root,
+               const std::filesystem::path& outputFile,
+               Diagnostics& diagnostics);
+
 // ParserGenerator.h
+struct ParserGeneratorOptions {
+    std::filesystem::path dumpDir;
+};
+
 class ParserGenerator {
 public:
     std::unique_ptr<Parser> generate(const std::filesystem::path& rulesFile,
                                      Diagnostics& diagnostics);
+    std::unique_ptr<Parser> generate(const std::filesystem::path& rulesFile,
+                                     const ParserGeneratorOptions& options,
+                                     Diagnostics& diagnostics);
 };
 ```
 
-生成失败返回 nullptr；parse 失败返回 nullptr，成功返回 Program。通用 LR(1) 表生成和移进归约引擎应与 mini-C 专用 AST 归约动作分离。V1.0 对外 parse 接口面向 mini-C；B 实现时需提供独立的通用 CST 或归约轨迹入口，并用另一套小文法验证生成器与移进归约引擎的可复用性。MiniC AST 仅由 parse 入口构造。
+生成失败返回 `nullptr`；`parse` 失败返回 `nullptr`，成功返回 `Program` 根节点。`terminals()` 返回文法中出现的全部终结符名称（不含 `EPSILON` 与 `EOF`），供集成阶段与 `Lexer::tokenTypes()` 核对。`options.dumpDir` 非空时，可顺带导出 `lr_items.txt`、`lr_table.txt` 等展示产物。`exportAST()` 为独立自由函数，不依赖 `Parser` 实例，便于单元测试和 mock 联调。
+
+通用 LR(1) 表生成与移进-归约引擎应与 Mini-C 专用 AST 归约动作分离。B 在实现时应保留独立的通用 CST 或归约轨迹入口，并用另一套小文法验证生成器与移进-归约引擎的可复用性；`Parser::parse` 仅负责构造 Mini-C AST，遇到非 Mini-C 产生式时应安全报错而非崩溃。
 
 ### C：语义分析及 IR 生成
 
@@ -208,6 +243,7 @@ class SemanticAnalyzer {
 public:
     bool analyze(const ASTNode& root, Diagnostics& diagnostics);
 };
+
 // IRGenerator.h
 class IRGenerator {
 public:
@@ -217,12 +253,24 @@ public:
 };
 ```
 
-先语义检查，后 IR 生成；成功返回 true，失败返回 false 并追加 Error。输出包含 `define i32 @main()` 的合法 LLVM IR，与约定 runtime ABI 一致。无需向 D 暴露 LLVM C++ 对象。
+先语义检查，后 IR 生成；成功返回 `true`，失败返回 `false` 并追加 Error。输出包含 `define i32 @main()` 的合法 LLVM 17+ IR（使用 `ptr` 语法，不硬编码 `target triple` / `target datalayout`），与约定 runtime ABI 一致，无需向 D 暴露 LLVM C++ 对象。循环体内的局部 `VarDecl` 对应的 `alloca` 应统一提升至 `@main` 的 `entry` 基本块，避免循环迭代导致栈溢出。
+
+最小 LLVM IR 语法约定（LLVM 17+ 通用）：
+
+```llvm
+%x = alloca i32, align 4
+store i32 %val, ptr %x, align 4
+%v = load i32, ptr %x, align 4
+```
+
+其余指令使用标准 `i32` 算术（`add`/`sub`/`mul`/`sdiv`）、比较与扩展（`icmp`/`zext i1 ... to i32`）、控制流（`br`/`ret i32 0`）及运行时调用。
 
 ### D：优化与机器码生成
 
 ```cpp
+// Backend.h
 enum class OptimizationLevel { O0, O1, O2, O3 };
+
 class Backend {
 public:
     bool optimize(const std::filesystem::path& inputIR,
@@ -240,11 +288,18 @@ public:
 };
 ```
 
-Backend 负责工具链与 runtime 路径配置（可由 D 增加构造参数/配置对象，不修改上述方法签名），不依赖进程当前目录隐式寻找 runtime。输入输出文件不得同路径覆盖；子进程失败、工具缺失应产生 Error。默认 O2；O0 保留未优化 IR。具体工具参数待版本锁定后验证。
+`Backend` 负责工具链与 runtime 路径配置（可由 D 增加构造参数或配置对象，不修改上述方法签名），不依赖进程当前目录隐式寻找 runtime。输入输出文件不得同路径覆盖；子进程失败或工具缺失应产生 Error。默认 `O2`；`O0` 保留未优化 IR。
+
+标准 LLVM 17+ 工具链命令约定：
+- 优化：`opt -S -passes="default<O2>" input.ll -o optimized.ll`（`O0` 保留未优化 IR）
+- 汇编：`llc -filetype=asm input.ll -o output.s`
+- 目标文件：`llc -filetype=obj input.ll -o output.o`
+- 链接：`clang output.o runtime/runtime.c -o program`
+- 轻量备选（仅安装 `clang` 时）：`clang -S -emit-llvm -O2 -Wno-override-module -x ir`、`clang -S -Wno-override-module -x ir`、`clang -c -Wno-override-module -x ir`。
 
 ## 6. 外部词法规则文件
 
-创建 `grammar/lexer.rules`，内容如下：
+规则文件位于 `grammar/lexer.rules`：
 
 ```text
 KW_INT       int
@@ -275,11 +330,11 @@ RBRACE       \}
 %skip        [ \t\r\n]+
 ```
 
-每行首个空白分隔名称与其余正则表达式，保留正则内部空白；忽略空行；V1.0 不定义注释语法。%skip 表示匹配后不输出 Token。正则支持普通字符、连接、|、*、+、括号、字符集及范围、转义（包括 \t \r \n）；? 可选。禁止可匹配空字符串的规则，禁止使用 EOF 作为普通规则名。A 自主实现转换算法，不得用 std::regex 替代核心自动机构造。
+每行首个空白分隔名称与其余正则表达式，保留正则内部空白；忽略空行；V1.0 不定义注释语法。`%skip` 表示匹配后不输出 Token。正则支持普通字符、连接、`|`、`*`、`+`、括号、字符集及范围、转义（包括 `\t` `\r` `\n`）；`?` 可选。禁止可匹配空字符串的规则，禁止使用 `EOF` 作为普通规则名。A 自主实现自动机构造算法，不得使用 `std::regex` 替代核心算法。
 
 ## 7. 外部语法规则文件
 
-创建 `grammar/parser.rules`，保留附录的语法，仅统一终结符名称，原 S -> Program 由生成器自动增广。
+规则文件位于 `grammar/parser.rules`，保留附录文法并统一终结符名称，原 `S -> Program` 由生成器自动增广：
 
 ```text
 %start Program
@@ -321,13 +376,20 @@ Factor -> NUMBER
 Factor -> LPAREN Expr RPAREN
 ```
 
-每行一条产生式；空行忽略；LHS 集合为非终结符，其余 RHS 符号为终结符（EPSILON 除外）。EPSILON 必须单独出现，内部用空 RHS 表示；EOF 为保留结束符，不出现在用户产生式中。集成时检查语法终结符是否均有对应词法规则（允许词法多出 COMMA）。%start 恰好一次，须指向已定义非终结符。悬空 else 冲突仅在 KW_ELSE 与短 IfStmt 归约冲突时选择移进；其他未明确冲突报错。AST 归约动作按产生式内容或稳定标识绑定，不依赖文件行号。禁止连续关系比较；加减乘除左结合。
+每行一条产生式；空行忽略；LHS 集合为非终结符，其余 RHS 符号为终结符（`EPSILON` 除外）。`EPSILON` 必须单独出现，内部用空 RHS 表示；`EOF` 为保留结束符，不出现在用户产生式中。集成阶段通过 `Parser::terminals()` 与 `Lexer::tokenTypes()` 核对文法终结符是否均有对应词法规则（允许词法多出 `COMMA`）。`%start` 恰好一次，须指向已定义非终结符。
+
+悬空 `else` 冲突仅在 `KW_ELSE` 与短 `IfStmt` 归约冲突时选择移进，其他未明确冲突报错；建议在通用 LR(1) 构造器中将冲突消解抽象为可配置策略（或可选规则指令），避免将 `KW_ELSE` 硬编码在核心算法中。AST 归约动作按产生式内容或稳定标识绑定，不依赖文件行号。禁止连续关系比较；加减乘除左结合。
 
 ## 8. 语义与运行时契约
 
-附录没有完整语义规范，以下为团队拟定的 V1.0 默认，须共同确认：32 位有符号整数；常量 0 至 INT32_MAX，超出报错；未初始化变量为 0；同域重声明报错，内层可遮蔽；未声明变量报错；程序及块有作用域，非 Block 的 if/else/while 子语句单独建立局部作用域；声明初始化表达式先在原可见环境求值，再引入新变量（无外层同名时自引用报错）。关系结果 0/1，条件非零为真；加减乘按 32 位回绕；除法向零截断，除零和 INT32_MIN/-1 运行时报错。无一元负号、注释、数组、函数定义、逻辑运算和取模。后续 C 与 D 共同确认上述边界，不静默变更。
+V1.0 语义约定（开发前由 C 与 D 共同确认，不静默变更）：
 
-`runtime/runtime.h` 采用 C 兼容 ABI，包含 `<stdint.h>` 并以 `extern "C"` 条件保护 C++ 调用；本次只声明，不实现 runtime.c。
+- 类型与常量：32 位有符号整数；字面量常量范围 `0` 至 `INT32_MAX`，超出报错；未初始化变量默认为 `0`。
+- 作用域：同域重声明报错，内层可遮蔽外层；使用未声明变量报错；程序及代码块建立作用域，非 `Block` 的 `if`/`else`/`while` 子语句单独建立局部作用域；变量声明的初始化表达式先在原可见环境求值，再引入新变量（无外层同名变量时自引用报错）。
+- 运算与条件：关系运算结果为 `0`/`1`，条件非零为真；加减乘按 32 位补码回绕；除法向零截断，除零及 `INT32_MIN / -1` 在运行时报错并终止。
+- 语言边界：V1.0 不支持一元负号、注释、数组、函数定义、逻辑运算和取模。
+
+`runtime/runtime.h` 采用 C 兼容 ABI，包含 `<stdint.h>` 并以 `extern "C"` 保护 C++ 调用：
 
 ```c
 int32_t minic_read(void);
@@ -335,7 +397,7 @@ void minic_write(int32_t value);
 void minic_division_error(void);
 ```
 
-对应 LLVM IR：
+对应 LLVM IR 声明：
 
 ```llvm
 declare i32 @minic_read()
@@ -343,19 +405,22 @@ declare void @minic_write(i32)
 declare void @minic_division_error() noreturn
 ```
 
-read 从 stdin 读取整数，非法输入/超范围以非零状态退出；write 输出十进制整数并换行；division_error 输出到 stderr 并非零退出，绝不返回。C 生成调用，D 实现与链接 runtime。若 IR 对 division_error 声明 noreturn，则调用后使用 unreachable。
+`minic_read` 从 stdin 读取整数，非法输入或超范围以非零状态退出；`minic_write` 输出十进制整数并换行；`minic_division_error` 向 stderr 输出错误并以非零状态退出，绝不返回。C 生成调用（调用 `noreturn` 函数后紧跟 `unreachable`），D 实现并链接 `runtime.c`。
 
 ## 9. CLI 与输出约定
 
-最终目标（本次不实现完整流程）：`minic examples/sum_even.mc -O2 -o output/`，可指定 `--lexer-rules` 和 `--parser-rules`，默认规则路径为仓库内 grammar/（从其他目录运行时由 D 明确处理）。退出码 0 为成功，非零为失败。默认不自动执行用户生成的程序。
+最终 CLI 目标形式：`minic examples/sum_even.mc -O2 -o output/`，支持 `--lexer-rules`、`--parser-rules`（默认指向仓库内 `grammar/`）及可选的生成器中间产物导出参数。退出码 `0` 为成功，非零为失败；默认不自动执行生成的用户程序。
 
-课程必做流程应能独立保存 Token、可视化 AST 和 LLVM IR。优化与机器码生成属于选做。
+课程必做流程应能独立保存 Token、可视化 AST 和 LLVM IR，优化与机器码生成属于选做：
 
-产物：tokens.txt（A，type、转义后的 lexeme、line、column、offset），ast.dot（B），ast.svg（D 渲染），output.ll（C），optimized.ll、output.s、output.o（Windows 可用 .obj）、program 或 program.exe（D）。nfa.dot、dfa.dot、min_dfa.dot、lr_items.txt、lr_table.txt 为建议展示产物。失败不得将陈旧产物误认为本次成功结果。
+- 必做产物：`tokens.txt`（A，`type`、转义后的 `lexeme`、`line`、`column`、`offset`）、`ast.dot`（B）、`ast.svg`（D 调用 Graphviz 渲染）、`output.ll`（C）。
+- 选做产物：`optimized.ll`、`output.s`、`output.o`（Windows 可用 `.obj`）、`program` 或 `program.exe`（D）。
+- 答辩建议展示产物：`nfa.dot`、`dfa.dot`、`min_dfa.dot`、`lr_items.txt`、`lr_table.txt`（通过 `LexerGeneratorOptions::dumpDir` / `ParserGeneratorOptions::dumpDir` 导出）。
+- 任意阶段失败时，不得让历史残留产物误充本次成功输出。
 
 ## 10. 公共测试与并行开发
 
-创建 examples/sum_even.mc：
+端到端样例 `examples/sum_even.mc`（stdin: `10`，stdout: `30` 加换行）：
 
 ```c
 int n;
@@ -373,54 +438,42 @@ while (i <= n) {
 write(sum);
 ```
 
-stdin: 10；stdout: 30 加换行。
+Mock 契约样例（详见 `tests/fixtures/README.md`）：源码 `int a = 10;`（无末尾换行），Token 顺序为 `KW_INT/int/1:1/0`、`IDENT/a/1:5/4`、`ASSIGN/=/1:7/6`、`NUMBER/10/1:9/8`、`SEMICOLON/;/1:11/10`、`EOF/空/1:12/11`；对应 AST 为 `Program -> VarDecl[int] -> Identifier[a], Number[10]`。
 
-Mock 契约样例：源码 `int a = 10;`（无末尾换行），Token 顺序：KW_INT/int/1:1/0，IDENT/a/1:5/4，ASSIGN/=/1:7/6，NUMBER/10/1:9/8，SEMICOLON/;/1:11/10，EOF/空/1:12/11。AST 为 Program → VarDecl[int] → Identifier[a], Number[10]。在 tests/fixtures/README.md 记录这些样例及预期；可另提供团队审阅的简单合法 IR 样例（只包含 main 返回 0），不代替实际 IR 生成算法。
+核心验收用例矩阵：
 
 | 用例 | 预期 |
 |---|---|
-| int a = @; | 词法错误 |
-| int a = 10 | 语法错误 |
-| int a = 1 < 2 < 3; | 语法错误 |
-| int a = -1; | 语法错误 |
-| int a = 2, b = 3; | 语法错误 |
-| if (1) if (0) write(1); else write(2); | 输出 2 |
-| a = 10; | 未声明错误 |
-| int a; int a; | 重声明错误 |
-| int a = 2147483648; | 常量范围错误 |
-| int a; write(a); | 输出 0 |
-| write(10 / 0); | 运行错误、非零退出 |
-| write(2 + 3 * 4); | 输出 14 |
-| write(10 - 3 - 2); | 输出 5 |
+| `int a = @;` | 词法错误 |
+| `int a = 10` | 语法错误 |
+| `int a = 1 < 2 < 3;` | 语法错误 |
+| `int a = -1;` | 语法错误 |
+| `int a = 2, b = 3;` | 语法错误 |
+| `if (1) if (0) write(1); else write(2);` | 输出 2 |
+| `a = 10;` | 未声明错误 |
+| `int a; int a;` | 重声明错误 |
+| `int a = 2147483648;` | 常量范围错误 |
+| `int a; write(a);` | 输出 0 |
+| `write(10 / 0);` | 运行错误、非零退出 |
+| `write(2 + 3 * 4);` | 输出 14 |
+| `write(10 - 3 - 2);` | 输出 5 |
 | 空源文件 | 成功，无输出 |
 
-A 使用源码；B 手工构造 Token；C 手工构造 AST；D 使用手工 LLVM IR。各模块不必等待上游。骨架阶段只做 header smoke test，不假装上述功能用例已通过。
+并行开发方式：A 使用源码；B 手工构造 Token；C 手工构造 AST；D 使用手工 LLVM IR（如 `tests/fixtures/return_zero.ll`）。各模块不阻塞彼此进度。
 
-## 11. 构建与分工
+## 11. 构建与团队分工
 
-CMake 建立公共 INTERFACE target `minic_common`，暴露 include/ 及 C++17；为 `minic_lexer`、`minic_parser`、`minic_semantic`、`minic_irgen`、`minic_backend` 预留独立 target（骨架阶段可用 INTERFACE target，实际 .cpp 加入时由负责人改为库 target）。建立 `minic` CLI 骨架，只允许展示未实现状态或帮助信息，禁止调用尚无定义的函数造成链接失败。CTest 建立独立公共头文件编译检查（每个头文件独立包含，必要时加简单类型检查，不调用未实现方法）。骨架默认不要求 LLVM、Graphviz 已安装。
+根 `CMakeLists.txt` 定义公共 INTERFACE target `minic_common`（暴露 `include/` 及 C++17），并通过 `add_subdirectory` 引入各模块及测试目录。每位成员只在自己的 `src/<module>/CMakeLists.txt` 与 `tests/<module>/CMakeLists.txt` 中添加源码和单元测试，避免多人并发修改根 `CMakeLists.txt` 产生冲突。基础构建不强制要求安装 LLVM 或 Graphviz。
 
 | 成员 | 负责范围 | 使用的输入契约 |
 |---|---|---|
-| A | lexer、Token、lexer.rules、词法测试 | 正则规则及源码 |
-| B | parser、AST、parser.rules、AST DOT、语法测试 | Token |
-| C | semantic、irgen、语义和 IR 测试 | AST |
-| D | Backend、Diagnostic/SourceLocation、CMake、CLI、runtime、集成测试 | IR |
+| A | `src/lexer`、`Token`、`lexer.rules`、`tokens.txt` 导出、词法测试 | 正则规则及源码 |
+| B | `src/parser`、`AST`、`parser.rules`、AST DOT 导出、语法测试 | Token |
+| C | `src/semantic`、`src/irgen`、语义和 IR 测试 | AST |
+| D | `src/backend`、`Diagnostic`/`SourceLocation` 格式化、CMake、CLI、`runtime.c`、集成测试 | LLVM IR |
 
-公共接口改动需要受影响成员同意，通过 PR 合并；成员负责各自模块的测试与文档；内部算法结构自由设计。建议从 dev 建立 feature/lexer、feature/parser、feature/irgen、feature/backend；本次 Codex 不自动操作远程。记录 Issues、真实连续 Commit 和 PR 审查，用于课程过程评分。
+协作规范：
 
-## 12. Codex 验收及输出
-
-1. 核对目录及文件，确保公共头文件各自自包含且签名、命名、所有权与本文一致。
-2. 检查 lexer.rules 与 parser.rules 的符号一致性；不实现生成算法。
-3. 如果本机已有 CMake 和编译器，实际执行：
-   ```sh
-   cmake -S . -B build
-   cmake --build build --config Debug
-   ctest --test-dir build -C Debug --output-on-failure
-   ```
-   如缺依赖，报告具体阻塞，不自动安装、不声称通过。检查 git diff 和 git status。
-4. README 写明项目目标、构建方法、当前仅为骨架、分工和规范文档路径；更新 .gitignore 覆盖 build/、output/、IDE 本地缓存，保留已有条目。
-5. 最终反馈新增/修改文件、实际执行命令及结果、尚未实现部分、待团队决定的 LLVM 版本与语义规则。不要自动 git commit/push。
-
-建议由团队自行审核并提交：`chore: initialize C++ project structure`、`docs: define compiler interface specification`、`chore: add Mini-C grammar and test fixtures`。不得虚构贡献记录。公共接口审核通过后四人立即并行开发。
+- 公共头文件 `public:` 签名改动需受影响成员共同确认，并通过 PR 合并；内部实现与数据结构由负责人自主设计。
+- 推荐基于 `dev` 分支建立 `feature/lexer`、`feature/parser`、`feature/irgen`、`feature/backend` 开发分支，保持真实、连续的 Commit 记录，并留存 Issues、任务拆解与 PR Code Review 记录，用于课程过程管理评估。
+- 已锁定跨模块边界：LLVM 17+、Opaque Pointer（`ptr`）与跨平台 `.ll`；后续联调时仅需由 A/D 确认 `tokens.txt` 转义细则，并由 D 准备答辩演示脚本。

@@ -12,7 +12,7 @@ enum class ASTNodeType {
     Read, Write, BinaryExpr, Identifier, Number
 };
 struct ASTNode {
-    ASTNodeType type;
+    ASTNodeType type = ASTNodeType::Program;
     std::string value;
     SourceLocation location;
     std::vector<std::unique_ptr<ASTNode>> children;
