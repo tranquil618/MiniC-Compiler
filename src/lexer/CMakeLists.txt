@@ -3,6 +3,8 @@ add_library(minic_lexer STATIC
     RegexParser.cpp
     Automata.cpp
     DfaLexer.cpp
+    LexerGenerator.cpp
+    TokenExporter.cpp
 )
 target_link_libraries(minic_lexer PUBLIC minic_common)
 if(MSVC)
