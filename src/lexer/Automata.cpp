@@ -157,13 +157,32 @@ namespace minic::lex{
             return out.str();
         }
 
-        //逐位检查字符集合，只把允许通过这条边的字符加入标签，以逗号分隔
+        //逐位检查字符集合，将连续可打印字符压缩为区间标签（如 A-Z），其余以逗号分隔
         std::string setLabel(const CharacterSet& characters){
             std::string label;
-            for(std::size_t c=0; c<AlphabetSize;++c){
-                if(!characters.test(c)) continue;
-                if(!label.empty()) label+=',';
-                label += characterLabel(c);
+            std::size_t c = 0;
+            while(c < AlphabetSize){
+                if(!characters.test(c)){
+                    ++c;
+                    continue;
+                }
+                std::size_t end = c;
+                if(c >= 32 && c < 127){
+                    while(end + 1 < 127 && characters.test(end + 1)){
+                        ++end;
+                    }
+                }
+                if(!label.empty()) label += ',';
+                if(end >= c + 2){
+                    label += characterLabel(c) + "-" + characterLabel(end);
+                }
+                else if(end == c + 1){
+                    label += characterLabel(c) + "," + characterLabel(end);
+                }
+                else{
+                    label += characterLabel(c);
+                }
+                c = end + 1;
             }
             return label;
         }

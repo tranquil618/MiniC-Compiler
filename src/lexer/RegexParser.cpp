@@ -31,7 +31,7 @@ namespace minic::lex{
                 //记录错误并返回空指针，便于树构造函数直接写 return fail(...)
                 std::unique_ptr<RegexNode> fail(const std::string& message){
                     if(error_.empty()){
-                        error_ ="regex column"+std::to_string(position_ +1) +":"+ message;
+                        error_ ="regex column "+std::to_string(position_ +1) +": "+ message;
                     }
                     return NULL;
                 }

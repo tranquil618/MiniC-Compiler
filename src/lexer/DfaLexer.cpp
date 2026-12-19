@@ -40,7 +40,7 @@ namespace minic::lex{
             }
             if(bestRule<0){
                 const auto byte =static_cast<unsigned char>(source[begin]);
-                const auto detail =byte>=32 && byte<127 ? std::string("'") +source[begin]+"'":"byte"+std::to_string(byte);
+                const auto detail =byte>=32 && byte<127 ? std::string("'") +source[begin]+"'":"byte "+std::to_string(byte);
                 diagnostics.push_back({CompileStage::Lexer, Severity::Error,"unexpected source character " + detail, location});
                 return{};
             }
