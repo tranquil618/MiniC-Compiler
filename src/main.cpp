@@ -7,6 +7,13 @@
 #include <stdexcept>
 #include <string>
 #include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <spawn.h>
+#include <sys/wait.h>
+extern char** environ;
+#endif
 
 namespace fs = std::filesystem;
 using namespace minic;
@@ -16,11 +23,13 @@ struct Options {
     fs::path source, output = "output";
     fs::path lexer = "grammar/lexer.rules", parser = "grammar/parser.rules";
     bool dump = false;
+    bool svg = false;
 };
 
 void usage() {
     std::cout << "Usage: minic source.mc [-o directory] [--lexer-rules file] [--parser-rules file]\n"
-                 "             [--dump]\n"
+                 "             [--dump] [--svg]\n"
+                 "--svg renders the AST and any dumped automata with Graphviz.\n"
                  "Run from project root. Outputs: tokens.txt and ast.dot.\n"
                  "--dump also writes nfa.dot, dfa.dot, min_dfa.dot, lr_items.txt and lr_table.txt.\n";
 }
@@ -29,7 +38,9 @@ Options arguments(int argc, char** argv) {
     Options opts;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--dump") {
+        if (arg == "--svg") {
+            opts.svg = true;
+        } else if (arg == "--dump") {
             opts.dump = true;
         } else if (arg == "-o" || arg == "--lexer-rules" || arg == "--parser-rules") {
             if (++i == argc || !*argv[i]) throw std::invalid_argument("Missing value for " + arg);
@@ -57,6 +68,26 @@ bool report(Diagnostics& diagnostics, const fs::path& file, const char* stage) {
     return ok;
 }
 
+// 直接把参数传给 dot，路径里有空格也能用
+bool render(const fs::path& svg) {
+    auto dot = svg;
+    dot.replace_extension(".dot");
+#ifdef _WIN32
+    const auto input = L"\"" + dot.wstring() + L"\"";
+    const auto output = L"\"" + svg.wstring() + L"\"";
+    const wchar_t* args[] = {L"dot", L"-Tsvg", input.c_str(), L"-o", output.c_str(), nullptr};
+    const auto exe = L"C:\\Program Files\\Graphviz\\bin\\dot.exe";
+    return _wspawnvp(_P_WAIT, fs::exists(exe) ? exe : L"dot.exe", args) == 0;
+#else
+    std::string cmd = "dot", format = "-Tsvg", input = dot.string(), flag = "-o", output = svg.string();
+    char* args[] = {cmd.data(), format.data(), input.data(), flag.data(), output.data(), nullptr};
+    pid_t pid;
+    if (posix_spawnp(&pid, cmd.c_str(), nullptr, nullptr, args, environ)) return false;
+    int status;
+    return waitpid(pid, &status, 0) == pid && WIFEXITED(status) && WEXITSTATUS(status) == 0;
+#endif
+}
+
 int compile(const Options& opts) {
     const auto tokenFile = opts.output / "tokens.txt";
     const auto astFile = opts.output / "ast.dot";
@@ -64,6 +95,13 @@ int compile(const Options& opts) {
     if (opts.dump) {
         for (const auto* name : {"nfa.dot", "dfa.dot", "min_dfa.dot", "lr_items.txt", "lr_table.txt"})
             outputs.push_back(opts.output / name);
+    }
+    if (opts.svg) {
+        const auto count = outputs.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            auto path = outputs[i];
+            if (path.extension() == ".dot") outputs.push_back(path.replace_extension(".svg"));
+        }
     }
     // 把路径都检查一遍，以免输入文件和输出文件重名
     for (const auto& file : outputs) {
@@ -100,7 +138,13 @@ int compile(const Options& opts) {
     if (!report(diagnostics, opts.source, "parser") || !ast) return 1;
     const bool exported = exportAST(*ast, astFile, diagnostics);
     if (!report(diagnostics, astFile, "AST export") || !exported) return 1;
-    for (const auto& file : outputs) std::cout << "Generated " << file.u8string() << '\n';
+    for (const auto& file : outputs) {
+        if (file.extension() == ".svg" && (!render(file) || !fs::exists(file) || !fs::file_size(file))) {
+            fs::remove(file);
+            throw std::runtime_error("Cannot render " + file.u8string() + ". Check Graphviz (dot).");
+        }
+        std::cout << "Generated " << file.u8string() << '\n';
+    }
     return 0;
 }
 }
