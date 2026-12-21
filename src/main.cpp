@@ -1,4 +1,6 @@
 #include <minic/LexerGenerator.h>
+#include <minic/Backend.h>
+#include <optional>
 #include <minic/ParserGenerator.h>
 #include <filesystem>
 #include <fstream>
@@ -24,11 +26,13 @@ struct Options {
     fs::path lexer = "grammar/lexer.rules", parser = "grammar/parser.rules";
     bool dump = false;
     bool svg = false;
+    std::optional<OptimizationLevel> level;
 };
 
 void usage() {
     std::cout << "Usage: minic source.mc [-o directory] [--lexer-rules file] [--parser-rules file]\n"
                  "             [--dump] [--svg]\n"
+                 "       minic input.ll [-O0|-O1|-O2|-O3] [-o directory] (default -O0)\n"
                  "--svg renders the AST and any dumped automata with Graphviz.\n"
                  "Run from project root. Outputs: tokens.txt and ast.dot.\n"
                  "--dump also writes nfa.dot, dfa.dot, min_dfa.dot, lr_items.txt and lr_table.txt.\n";
@@ -38,7 +42,9 @@ Options arguments(int argc, char** argv) {
     Options opts;
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
-        if (arg == "--svg") {
+        if (arg.size() == 3 && arg.substr(0, 2) == "-O" && arg[2] >= '0' && arg[2] <= '3') {
+            opts.level = static_cast<OptimizationLevel>(arg[2] - '0');
+        } else if (arg == "--svg") {
             opts.svg = true;
         } else if (arg == "--dump") {
             opts.dump = true;
@@ -52,6 +58,8 @@ Options arguments(int argc, char** argv) {
         } else opts.source = arg;
     }
     if (opts.source.empty()) throw std::invalid_argument("Missing source file");
+    if (opts.source.extension() != ".ll" && opts.level)
+        throw std::invalid_argument("Optimization currently requires .ll input");
     return opts;
 }
 
@@ -88,7 +96,48 @@ bool render(const fs::path& svg) {
 #endif
 }
 
+void prepare(const Options& opts, const std::vector<fs::path>& outputs) {
+    // 把路径都检查一遍，以免输入文件和输出文件重名
+    for (const auto& file : outputs) {
+        if (fs::is_symlink(file)) throw std::runtime_error("Output is a symlink: " + file.u8string());
+        if (!fs::exists(file)) continue;
+        if (!fs::is_regular_file(file)) throw std::runtime_error("Invalid output: " + file.u8string());
+        for (const auto& input : {opts.source, opts.lexer, opts.parser})
+            if (fs::exists(input) && fs::equivalent(input, file))
+                throw std::runtime_error("Input conflicts with output: " + file.u8string());
+    }
+    fs::create_directories(opts.output);
+    // 只清理本次文件
+    for (const auto& file : outputs) fs::remove(file);
+}
+
+int compileIR(const Options& opts) {
+    if (opts.dump || opts.svg) throw std::invalid_argument("--dump and --svg require Mini-C input");
+    const auto ir = opts.output / "optimized.ll";
+    const auto assembly = opts.output / "output.s";
+#ifdef _WIN32
+    const auto object = opts.output / "output.obj";
+    const auto program = opts.output / "program.exe";
+#else
+    const auto object = opts.output / "output.o";
+    const auto program = opts.output / "program";
+#endif
+    prepare(opts, {ir, assembly, object, program});
+    Backend backend;
+    Diagnostics d;
+    // 汇编和目标文件都从同一份 IR 生成
+    const bool ok = backend.optimize(opts.source, ir, opts.level.value_or(OptimizationLevel::O0), d)
+        && backend.generateAssembly(ir, assembly, d)
+        && backend.generateObject(ir, object, d)
+        && backend.link(object, program, d);
+    if (!report(d, opts.source, "backend") || !ok) return 1;
+    for (const auto& path : {ir, assembly, object, program})
+        std::cout << "Generated " << path.u8string() << '\n';
+    return 0;
+}
+
 int compile(const Options& opts) {
+    if (opts.source.extension() == ".ll") return compileIR(opts);
     const auto tokenFile = opts.output / "tokens.txt";
     const auto astFile = opts.output / "ast.dot";
     std::vector<fs::path> outputs{tokenFile, astFile};
@@ -103,18 +152,7 @@ int compile(const Options& opts) {
             if (path.extension() == ".dot") outputs.push_back(path.replace_extension(".svg"));
         }
     }
-    // 把路径都检查一遍，以免输入文件和输出文件重名
-    for (const auto& file : outputs) {
-        if (fs::is_symlink(file)) throw std::runtime_error("Output is a symlink: " + file.u8string());
-        if (!fs::exists(file)) continue;
-        if (!fs::is_regular_file(file)) throw std::runtime_error("Invalid output: " + file.u8string());
-        for (const auto& input : {opts.source, opts.lexer, opts.parser})
-            if (fs::exists(input) && fs::equivalent(input, file))
-                throw std::runtime_error("Input conflicts with output: " + file.u8string());
-    }
-    fs::create_directories(opts.output);
-    // 只清理本次文件
-    for (const auto& file : outputs) fs::remove(file);
+    prepare(opts, outputs);
 
     std::ifstream input(opts.source, std::ios::binary);
     if (!input || !fs::is_regular_file(opts.source))

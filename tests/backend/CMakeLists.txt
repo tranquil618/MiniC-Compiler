@@ -3,3 +3,9 @@ target_link_libraries(minic_runtime_tests PRIVATE minic_runtime)
 add_test(NAME minic_runtime
     COMMAND ${CMAKE_COMMAND} "-Ddriver=$<TARGET_FILE:minic_runtime_tests>"
         -P "${CMAKE_CURRENT_SOURCE_DIR}/runtime.cmake")
+if(MINIC_CLANG)
+    add_test(NAME minic_backend_ir
+        COMMAND ${CMAKE_COMMAND} "-Ddriver=$<TARGET_FILE:minic>"
+            "-Dfixtures=${PROJECT_SOURCE_DIR}/tests/fixtures"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/backend.cmake")
+endif()
