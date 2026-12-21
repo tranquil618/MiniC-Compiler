@@ -22,6 +22,9 @@ target_compile_features(minic_runtime PRIVATE c_std_11)
 add_executable(minic src/main.cpp)
 target_link_libraries(minic PRIVATE
     minic_lexer minic_parser minic_semantic minic_irgen minic_backend)
+target_compile_definitions(minic PRIVATE
+    MINIC_DEFAULT_LEXER_RULES="${CMAKE_CURRENT_SOURCE_DIR}/grammar/lexer.rules"
+    MINIC_DEFAULT_PARSER_RULES="${CMAKE_CURRENT_SOURCE_DIR}/grammar/parser.rules")
 
 include(CTest)
 if(BUILD_TESTING)

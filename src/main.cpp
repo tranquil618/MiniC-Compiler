@@ -10,6 +10,7 @@
 #include <iterator>
 #include <stdexcept>
 #include <string>
+#include <unordered_set>
 #include <vector>
 #ifdef _WIN32
 #include <process.h>
@@ -23,9 +24,31 @@ namespace fs = std::filesystem;
 using namespace minic;
 
 namespace {
+fs::path defaultRules(const fs::path& relative, const char* fallback) {
+    if (fs::exists(relative)) return relative;
+    if (fallback && *fallback) {
+        const auto candidate = fs::u8path(fallback);
+        if (fs::exists(candidate)) return candidate;
+    }
+    return relative;
+}
+
 struct Options {
     fs::path source, output = "output";
-    fs::path lexer = "grammar/lexer.rules", parser = "grammar/parser.rules";
+    fs::path lexer = defaultRules("grammar/lexer.rules",
+#ifdef MINIC_DEFAULT_LEXER_RULES
+        MINIC_DEFAULT_LEXER_RULES
+#else
+        nullptr
+#endif
+    );
+    fs::path parser = defaultRules("grammar/parser.rules",
+#ifdef MINIC_DEFAULT_PARSER_RULES
+        MINIC_DEFAULT_PARSER_RULES
+#else
+        nullptr
+#endif
+    );
     bool dump = false;
     bool svg = false;
     std::optional<OptimizationLevel> level;
@@ -189,6 +212,20 @@ int compile(const Options& opts) {
 
     auto parser = ParserGenerator{}.generate(opts.parser, ParserGeneratorOptions{dumpDir}, diagnostics);
     if (!report(diagnostics, opts.parser, "parser generator") || !parser) return 1;
+    // 核对语法终结符是否均已在词法规则中定义（允许词法多出 COMMA 等未使用符号）
+    const auto definedTokens = lexer->tokenTypes();
+    const std::unordered_set<std::string> tokenSet(definedTokens.begin(), definedTokens.end());
+    for (const auto& terminal : parser->terminals()) {
+        if (tokenSet.count(terminal) == 0) {
+            diagnostics.push_back({
+                CompileStage::ParserGenerator,
+                Severity::Error,
+                "Parser terminal '" + terminal + "' is not defined in lexer rules",
+                std::nullopt
+            });
+        }
+    }
+    if (!report(diagnostics, opts.parser, "parser generator")) return 1;
     // tokens.txt 留下直观观测，把 Token 传给语法分析器
     auto ast = parser->parse(tokens, diagnostics);
     if (!report(diagnostics, opts.source, "parser") || !ast) return 1;

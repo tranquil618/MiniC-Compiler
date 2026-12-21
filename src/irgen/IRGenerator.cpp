@@ -6,6 +6,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <system_error>
 #include <unordered_map>
 #include <vector>
 
@@ -386,6 +387,21 @@ bool IRGenerator::generate(const ASTNode& root,
     FunctionIR function(diagnostics);
     if (!function.emitProgram(root)) {
         return false;
+    }
+
+    const auto parent = outputFile.parent_path();
+    if (!parent.empty()) {
+        std::error_code ec;
+        std::filesystem::create_directories(parent, ec);
+        if (ec) {
+            diagnostics.push_back({
+                CompileStage::IRGeneration,
+                Severity::Error,
+                "Could not create IR output directory: " + parent.u8string() + ": " + ec.message(),
+                std::nullopt
+            });
+            return false;
+        }
     }
 
     std::ofstream output(outputFile, std::ios::binary);

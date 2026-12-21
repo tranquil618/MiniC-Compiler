@@ -1,6 +1,7 @@
 #include <minic/Backend.h>
 #include <cerrno>
 #include <string>
+#include <system_error>
 #include <vector>
 #ifdef _WIN32
 #include <process.h>
@@ -17,6 +18,21 @@ extern char** environ;
 namespace minic {
 namespace fs = std::filesystem;
 namespace {
+bool samePath(const fs::path& input, const fs::path& output) {
+    std::error_code ec;
+    if (fs::exists(input, ec) && fs::exists(output, ec) && fs::equivalent(input, output, ec)) {
+        return true;
+    }
+    return fs::weakly_canonical(input, ec) == fs::weakly_canonical(output, ec) && !ec;
+}
+
+bool rejectSamePath(const char* stage, const fs::path& input, const fs::path& output, Diagnostics& diagnostics) {
+    if (!samePath(input, output)) return true;
+    diagnostics.push_back({CompileStage::Backend, Severity::Error,
+        std::string(stage) + ": input and output paths must differ", std::nullopt});
+    return false;
+}
+
 bool run(const char* stage, std::vector<fs::path> args, const fs::path& output, Diagnostics& diagnostics) {
     auto fail = [&](const std::string& reason) {
         diagnostics.push_back({CompileStage::Backend, Severity::Error,
@@ -55,19 +71,33 @@ bool run(const char* stage, std::vector<fs::path> args, const fs::path& output, 
 }
 
 bool Backend::optimize(const fs::path& in, const fs::path& out, OptimizationLevel level, Diagnostics& d) {
+    if (!rejectSamePath("optimize", in, out, d)) return false;
     const auto flag = "-O" + std::to_string(static_cast<int>(level));
     return run("optimize", {"-S", "-emit-llvm", flag, "-Wno-override-module", "-x", "ir", fs::absolute(in)}, out, d);
 }
 
 bool Backend::generateAssembly(const fs::path& in, const fs::path& out, Diagnostics& d) {
+    if (!rejectSamePath("assembly", in, out, d)) return false;
     return run("assembly", {"-S", "-Wno-override-module", "-x", "ir", fs::absolute(in)}, out, d);
 }
 
 bool Backend::generateObject(const fs::path& in, const fs::path& out, Diagnostics& d) {
+    if (!rejectSamePath("object", in, out, d)) return false;
     return run("object", {"-c", "-Wno-override-module", "-x", "ir", fs::absolute(in)}, out, d);
 }
 
 bool Backend::link(const fs::path& object, const fs::path& executable, Diagnostics& d) {
-    return run("link", {fs::absolute(object), fs::u8path(MINIC_RUNTIME)}, executable, d);
+    if (!rejectSamePath("link", object, executable, d)) return false;
+    std::vector<fs::path> args;
+#ifdef MINIC_OSX_SYSROOT
+    const auto sysroot = fs::u8path(MINIC_OSX_SYSROOT);
+    if (fs::exists(sysroot)) {
+        args.emplace_back("-isysroot");
+        args.push_back(sysroot);
+    }
+#endif
+    args.push_back(fs::absolute(object));
+    args.push_back(fs::u8path(MINIC_RUNTIME));
+    return run("link", std::move(args), executable, d);
 }
 }
