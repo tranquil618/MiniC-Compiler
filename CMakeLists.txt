@@ -15,6 +15,10 @@ add_subdirectory(src/semantic)
 add_subdirectory(src/irgen)
 add_subdirectory(src/backend)
 
+add_library(minic_runtime STATIC runtime/runtime.c)
+target_include_directories(minic_runtime PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/runtime")
+target_compile_features(minic_runtime PRIVATE c_std_11)
+
 add_executable(minic src/main.cpp)
 target_link_libraries(minic PRIVATE
     minic_lexer minic_parser minic_semantic minic_irgen minic_backend)
