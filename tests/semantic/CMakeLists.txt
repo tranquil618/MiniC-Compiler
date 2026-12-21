@@ -1,1 +1,3 @@
-# 在此目录添加语义分析模块单元测试并通过 add_test() 注册到 CTest。
+add_executable(minic_semantic_tests SemanticTests.cpp)
+target_link_libraries(minic_semantic_tests PRIVATE minic_semantic)
+add_test(NAME minic_semantic_tests COMMAND minic_semantic_tests)
