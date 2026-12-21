@@ -1,5 +1,7 @@
 #include <minic/LexerGenerator.h>
 #include <minic/Backend.h>
+#include <minic/SemanticAnalyzer.h>
+#include <minic/IRGenerator.h>
 #include <optional>
 #include <minic/ParserGenerator.h>
 #include <filesystem>
@@ -31,7 +33,8 @@ struct Options {
 
 void usage() {
     std::cout << "Usage: minic source.mc [-o directory] [--lexer-rules file] [--parser-rules file]\n"
-                 "             [--dump] [--svg]\n"
+                 "             [--dump] [--svg] [-O0|-O1|-O2|-O3]\n"
+                 "Mini-C writes output.ll. Add -O0 through -O3 to build a native program.\n"
                  "       minic input.ll [-O0|-O1|-O2|-O3] [-o directory] (default -O0)\n"
                  "--svg renders the AST and any dumped automata with Graphviz.\n"
                  "Run from project root. Outputs: tokens.txt and ast.dot.\n"
@@ -58,8 +61,6 @@ Options arguments(int argc, char** argv) {
         } else opts.source = arg;
     }
     if (opts.source.empty()) throw std::invalid_argument("Missing source file");
-    if (opts.source.extension() != ".ll" && opts.level)
-        throw std::invalid_argument("Optimization currently requires .ll input");
     return opts;
 }
 
@@ -111,8 +112,12 @@ void prepare(const Options& opts, const std::vector<fs::path>& outputs) {
     for (const auto& file : outputs) fs::remove(file);
 }
 
-int compileIR(const Options& opts) {
-    if (opts.dump || opts.svg) throw std::invalid_argument("--dump and --svg require Mini-C input");
+struct BackendFiles {
+    fs::path ir, assembly, object, program;
+    std::vector<fs::path> paths() const { return {ir, assembly, object, program}; }
+};
+
+BackendFiles backendFiles(const Options& opts) {
     const auto ir = opts.output / "optimized.ll";
     const auto assembly = opts.output / "output.s";
 #ifdef _WIN32
@@ -122,22 +127,31 @@ int compileIR(const Options& opts) {
     const auto object = opts.output / "output.o";
     const auto program = opts.output / "program";
 #endif
-    prepare(opts, {ir, assembly, object, program});
+    return {ir, assembly, object, program};
+}
+
+int compileIR(const Options& opts, const fs::path& input) {
+    const auto [ir, assembly, object, program] = backendFiles(opts);
     Backend backend;
     Diagnostics d;
     // 汇编和目标文件都从同一份 IR 生成
-    const bool ok = backend.optimize(opts.source, ir, opts.level.value_or(OptimizationLevel::O0), d)
+    const bool ok = backend.optimize(input, ir, opts.level.value_or(OptimizationLevel::O0), d)
         && backend.generateAssembly(ir, assembly, d)
         && backend.generateObject(ir, object, d)
         && backend.link(object, program, d);
-    if (!report(d, opts.source, "backend") || !ok) return 1;
+    if (!report(d, input, "backend") || !ok) return 1;
     for (const auto& path : {ir, assembly, object, program})
         std::cout << "Generated " << path.u8string() << '\n';
     return 0;
 }
 
 int compile(const Options& opts) {
-    if (opts.source.extension() == ".ll") return compileIR(opts);
+    if (opts.source.extension() == ".ll") {
+        if (opts.dump || opts.svg) throw std::invalid_argument("--dump and --svg require Mini-C input");
+        prepare(opts, backendFiles(opts).paths());
+        return compileIR(opts, opts.source);
+    }
+    const auto irFile = opts.output / "output.ll";
     const auto tokenFile = opts.output / "tokens.txt";
     const auto astFile = opts.output / "ast.dot";
     std::vector<fs::path> outputs{tokenFile, astFile};
@@ -152,7 +166,11 @@ int compile(const Options& opts) {
             if (path.extension() == ".dot") outputs.push_back(path.replace_extension(".svg"));
         }
     }
-    prepare(opts, outputs);
+    // 前端报错时也要清掉上次的可执行文件
+    auto pending = opts.level ? backendFiles(opts).paths() : std::vector<fs::path>{};
+    pending.push_back(irFile);
+    pending.insert(pending.end(), outputs.begin(), outputs.end());
+    prepare(opts, pending);
 
     std::ifstream input(opts.source, std::ios::binary);
     if (!input || !fs::is_regular_file(opts.source))
@@ -183,7 +201,12 @@ int compile(const Options& opts) {
         }
         std::cout << "Generated " << file.u8string() << '\n';
     }
-    return 0;
+    const bool valid = SemanticAnalyzer{}.analyze(*ast, diagnostics);
+    if (!report(diagnostics, opts.source, "semantic") || !valid) return 1;
+    const bool generated = IRGenerator{}.generate(*ast, irFile, diagnostics);
+    if (!report(diagnostics, opts.source, "IR generation") || !generated) return 1;
+    std::cout << "Generated " << irFile.u8string() << '\n';
+    return opts.level ? compileIR(opts, irFile) : 0;
 }
 }
 
