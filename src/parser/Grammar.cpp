@@ -40,6 +40,7 @@ namespace minic{
         std::size_t dot;                  // 圆点左边已经经过的右部符号的个数
         std::string lookahead;            // 这条产生式完成后可能看到的终结符
 
+        // 运算符<的定义
         bool operator<(const LR1Item&other) const{
             if(productionIndex!=other.productionIndex){
                 return productionIndex<other.productionIndex;
@@ -51,7 +52,8 @@ namespace minic{
 
             return lookahead<other.lookahead;
         }
-
+        
+        // 运算符==的定义
         bool operator==(const LR1Item&other) const{
             return productionIndex==other.productionIndex &&
                 dot==other.dot &&
@@ -65,14 +67,17 @@ namespace minic{
         std::vector<std::map<std::string,std::size_t>>transitions;   // 从状态i出发的所有边，键是文法符号，值是目标状态编号
     };
 
+    // LR(1)表的三种动作
     enum class ActionKind{Shift,Reduce,Accept};
 
+    // LR(1)表的动作
     struct Action{
         ActionKind kind;
         std::size_t index;   // shift时是目标状态编号，reduce时是生产式下标，
                              // accept不读取这个字段
     };
 
+    // LR(1)的action-goto表
     struct LR1Table{
         std::vector<std::map<std::string,Action>> actions;
         std::vector<std::map<std::string,std::size_t>> gotos;
@@ -101,6 +106,7 @@ namespace minic{
             return false;
         }
 
+        // 左部不能出现EOF或者EPSILON，以及右部不能出现EOF因为这个是增广文法当中人为加上去的，不应当存在
         if (production.lhs == "EOF" || production.lhs == "EPSILON" ||
             std::find(production.rhs.begin(), production.rhs.end(), "EOF") != production.rhs.end()) {
             return false;
